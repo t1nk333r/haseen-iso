@@ -1,0 +1,7 @@
+
+haseen live system (CachyOS)
+
+The installer runs on tty1. To start it again:
+    /opt/haseen/bin/haseen-installer
+Wi-Fi: iwctl. Help: /opt/haseen/plans/260-system-installer.md
+

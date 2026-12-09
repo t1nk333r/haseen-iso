@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# build.sh — build the haseen live ISO in the lab container (lab/Dockerfile).
+#
+# The ISO is archiso's releng profile with CachyOS's repositories, the tools
+# the installer needs, and a haseen checkout in /opt/haseen; on tty1 it starts
+# `haseen installer` (plan 260 in the haseen repository).
+#
+# Usage: ./build.sh [HASEEN_CHECKOUT]   (default: ../cachyos-quickshellarchy)
+# Output: out/haseen-*.iso
+set -Eeuo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SRC="$(cd "${1:-$HERE/../cachyos-quickshellarchy}" && pwd)"
+WORK="${HASEEN_ISO_WORK:-$HOME/.cache/haseen-iso-lab}"
+mkdir -p "$WORK/out"
+rm -rf "$WORK/haseen-src"
+# A clean clone of the checkout's HEAD: what is committed is what ships.
+git clone -q --no-local "$SRC" "$WORK/haseen-src"
+git -C "$WORK/haseen-src" remote set-url origin https://github.com/t1nk333r/haseen.git
+
+docker run --rm --privileged \
+    -v "$HERE:/iso:ro" -v "$WORK:/work" \
+    haseen-lab bash -Eeuo pipefail -c '
+        rm -rf /work/profile /work/build
+        cp -a /usr/share/archiso/configs/releng /work/profile
+        P=/work/profile
+        cp -a /iso/profile/. "$P/"
+        # CachyOS repositories, for building and on the live system.
+        cp /etc/pacman.conf "$P/pacman.conf"
+        install -Dm644 /etc/pacman.conf "$P/airootfs/etc/pacman.conf"
+        cat /iso/packages.extra >>"$P/packages.x86_64"
+        sed -i -e "s/^iso_name=.*/iso_name=\"haseen\"/" \
+            -e "s/^iso_label=.*/iso_label=\"HASEEN_\$(date +%Y%m)\"/" \
+            -e "s|^iso_publisher=.*|iso_publisher=\"haseen <https://github.com/t1nk333r/haseen>\"|" \
+            -e "s/^iso_application=.*/iso_application=\"haseen installer (CachyOS)\"/" \
+            -e "s/^airootfs_image_tool_options=.*/airootfs_image_tool_options=(-comp zstd -Xcompression-level 15 -b 1M)/" \
+            "$P/profiledef.sh"
+        sed -i "/^file_permissions=(/a\  [\"/root/haseen-start.sh\"]=\"0:0:755\"" "$P/profiledef.sh"
+        # A serial console too: the lab watches the live system on ttyS0.
+        sed -i "s/Arch Linux install medium/haseen live (CachyOS)/" "$P"/efiboot/loader/entries/*.conf "$P"/syslinux/*.cfg "$P"/grub/*.cfg
+        sed -i "s/%KERNEL_PARAMS%/%KERNEL_PARAMS% console=tty0 console=ttyS0,115200/" \
+            "$P"/efiboot/loader/entries/0[12]*.conf
+        # mkarchiso copies airootfs without file modes (--no-preserve=mode),
+        # which would leave every haseen command unexecutable: ship the tree
+        # as a tarball and unpack it at boot (haseen-start.sh).
+        mkdir -p "$P/airootfs/opt"
+        tar -C /work -cf "$P/airootfs/opt/haseen.tar" --transform "s|^haseen-src|haseen|" haseen-src
+        mkarchiso -v -w /work/build -o /work/out "$P"
+        rm -rf /work/build
+        chown -R '"$(id -u):$(id -g)"' /work/out /work/profile
+    '
+ls -l "$WORK/out"

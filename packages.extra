@@ -1,0 +1,13 @@
+# haseen installer (plan 260)
+arch-install-scripts
+cachyos-keyring
+cachyos-mirrorlist
+cachyos-v3-mirrorlist
+cachyos-v4-mirrorlist
+gptfdisk
+cryptsetup
+btrfs-progs
+dosfstools
+git
+gum
+sudo
