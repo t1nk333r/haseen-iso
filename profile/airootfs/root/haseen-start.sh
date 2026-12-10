@@ -6,6 +6,10 @@ set -uo pipefail
 INSTALLER=/opt/haseen/bin/haseen-installer
 # The tree ships as a tarball: mkarchiso drops file modes (build.sh).
 [[ -d /opt/haseen ]] || tar -C /opt -xf /opt/haseen.tar
+# archiso's pacman-init.service fills the keyring at boot; tty1 can log in
+# before it is done, and pacstrap then fails on unknown keys (lab, plan 262).
+# Starting a oneshot unit waits for the start already under way.
+systemctl start pacman-init.service 2>/dev/null || true
 cfgdev="$(blkid -L HASEENCFG 2>/dev/null || true)"
 if [[ -n $cfgdev ]]; then
     mkdir -p /run/haseencfg
@@ -20,4 +24,7 @@ if [[ -n $cfgdev ]]; then
     fi
 fi
 clear
-"$INSTALLER" || echo "The installer stopped. Run $INSTALLER to start again."
+# An image built for one machine (build.sh --local) carries its preset.
+preset=()
+[[ -r /opt/haseen-local/installer.conf ]] && preset=(--defaults /opt/haseen-local/installer.conf)
+"$INSTALLER" "${preset[@]}" || echo "The installer stopped. Run $INSTALLER ${preset[*]} to start again."

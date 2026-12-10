@@ -5,10 +5,22 @@
 # the installer needs, and a haseen checkout in /opt/haseen; on tty1 it starts
 # `haseen installer` (plan 260 in the haseen repository).
 #
-# Usage: ./build.sh [HASEEN_CHECKOUT]   (default: ../cachyos-quickshellarchy)
+# Usage: ./build.sh [--local DIR] [HASEEN_CHECKOUT]
+#        (checkout default: ../cachyos-quickshellarchy)
 # Output: out/haseen-*.iso
+#
+# --local DIR puts one machine's preset on the image as /opt/haseen-local:
+# installer.conf (answers the installer starts from: `haseen installer
+# --defaults`) and pkgs/ (package files such as a patched kernel, installed
+# and held: plan 262). Such an image is for that machine only; DIR is never
+# part of this repository.
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+LOCAL=''
+if [[ ${1:-} == --local ]]; then
+    LOCAL="$(cd "${2:?--local needs a directory}" && pwd)"
+    shift 2
+fi
 SRC="$(cd "${1:-$HERE/../cachyos-quickshellarchy}" && pwd)"
 WORK="${HASEEN_ISO_WORK:-$HOME/.cache/haseen-iso-lab}"
 mkdir -p "$WORK/out"
@@ -17,8 +29,11 @@ rm -rf "$WORK/haseen-src"
 git clone -q --no-local "$SRC" "$WORK/haseen-src"
 git -C "$WORK/haseen-src" remote set-url origin https://github.com/t1nk333r/haseen.git
 
+local_mount=()
+[[ -z $LOCAL ]] || local_mount=(-v "$LOCAL:/local:ro")
+
 docker run --rm --privileged \
-    -v "$HERE:/iso:ro" -v "$WORK:/work" \
+    -v "$HERE:/iso:ro" -v "$WORK:/work" "${local_mount[@]}" \
     haseen-lab bash -Eeuo pipefail -c '
         rm -rf /work/profile /work/build
         cp -a /usr/share/archiso/configs/releng /work/profile
@@ -44,6 +59,10 @@ docker run --rm --privileged \
         # as a tarball and unpack it at boot (haseen-start.sh).
         mkdir -p "$P/airootfs/opt"
         tar -C /work -cf "$P/airootfs/opt/haseen.tar" --transform "s|^haseen-src|haseen|" haseen-src
+        if [ -d /local ]; then
+            cp -rL /local "$P/airootfs/opt/haseen-local"
+            echo "local preset: $(ls -R /local | tr "\n" " ")"
+        fi
         mkarchiso -v -w /work/build -o /work/out "$P"
         rm -rf /work/build
         chown -R '"$(id -u):$(id -g)"' /work/out /work/profile

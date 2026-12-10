@@ -7,8 +7,9 @@ only builds the image and runs the lab.
 
 GPL-3.0 (`LICENSE`): `build.sh` copies archiso's releng profile, which is
 GPL-3.0, which is also why this is not part of haseen (MIT). The image calls
-itself "haseen live (CachyOS)"; it is not an official CachyOS image. No ISO
-images are released yet.
+itself "haseen live (CachyOS)"; it is not an official CachyOS image. Images
+are never released: each one is built for the owner's own use, fresh from
+haseen's `main`, when a machine is reformatted.
 
 ## Build
 
@@ -18,6 +19,13 @@ Needs Docker and nothing else on the host.
 docker build -t haseen-lab lab/          # once: CachyOS + archiso + QEMU + OVMF
 ./build.sh [path/to/haseen/checkout]     # default ../cachyos-quickshellarchy
 ```
+
+`./build.sh --local DIR [checkout]` builds an image for one machine: `DIR`
+holds an `installer.conf` preset (the installer's answers, plus
+`localpkgs`, `kernel_params` and `protect`; plan 262) and a `pkgs/` directory
+of package files, such as a patched kernel. It ships as `/opt/haseen-local`,
+and the installer starts from that preset. Keep `DIR` outside this
+repository: it names a machine and its disks.
 
 The ISO lands in `~/.cache/haseen-iso-lab/out/`. It ships a clean clone of
 the checkout's `HEAD` (commit first), as `/opt/haseen.tar`, because mkarchiso
