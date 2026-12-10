@@ -5,7 +5,7 @@
 # the installer needs, and a haseen checkout in /opt/haseen; on tty1 it starts
 # `haseen installer` (plan 260 in the haseen repository).
 #
-# Usage: ./build.sh [--local DIR] [HASEEN_CHECKOUT]
+# Usage: ./build.sh [--local DIR] [--no-nvidia] [HASEEN_CHECKOUT]
 #        (checkout default: ../cachyos-quickshellarchy)
 # Output: out/haseen-*.iso
 #
@@ -14,13 +14,31 @@
 # --defaults`) and pkgs/ (package files such as a patched kernel, installed
 # and held: plan 262). Such an image is for that machine only; DIR is never
 # part of this repository.
+#
+# --no-nvidia leaves linux-firmware's NVIDIA part off the live system: the
+# image takes linux-firmware's other parts instead of the meta package (as
+# `haseen installer` does for a machine without an NVIDIA GPU, plan 263). Only
+# for a machine with no NVIDIA GPU, which nouveau would need it for.
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LOCAL=''
-if [[ ${1:-} == --local ]]; then
-    LOCAL="$(cd "${2:?--local needs a directory}" && pwd)"
-    shift 2
-fi
+NO_NVIDIA=''
+while [[ ${1:-} == --* ]]; do
+    case "$1" in
+    --local)
+        LOCAL="$(cd "${2:?--local needs a directory}" && pwd)"
+        shift 2
+        ;;
+    --no-nvidia)
+        NO_NVIDIA=1
+        shift
+        ;;
+    *)
+        echo "build.sh: unknown option $1" >&2
+        exit 2
+        ;;
+    esac
+done
 SRC="$(cd "${1:-$HERE/../cachyos-quickshellarchy}" && pwd)"
 WORK="${HASEEN_ISO_WORK:-$HOME/.cache/haseen-iso-lab}"
 mkdir -p "$WORK/out"
@@ -32,7 +50,7 @@ git -C "$WORK/haseen-src" remote set-url origin https://github.com/t1nk333r/hase
 local_mount=()
 [[ -z $LOCAL ]] || local_mount=(-v "$LOCAL:/local:ro")
 
-docker run --rm --privileged \
+docker run --rm --privileged -e NO_NVIDIA="$NO_NVIDIA" \
     -v "$HERE:/iso:ro" -v "$WORK:/work" "${local_mount[@]}" \
     haseen-lab bash -Eeuo pipefail -c '
         rm -rf /work/profile /work/build
@@ -43,6 +61,12 @@ docker run --rm --privileged \
         cp /etc/pacman.conf "$P/pacman.conf"
         install -Dm644 /etc/pacman.conf "$P/airootfs/etc/pacman.conf"
         cat /iso/packages.extra >>"$P/packages.x86_64"
+        if [ -n "$NO_NVIDIA" ]; then
+            sed -i "/^linux-firmware\$/d" "$P/packages.x86_64"
+            printf "linux-firmware-%s\n" amd amdgpu atheros broadcom cirrus intel \
+                mediatek other radeon realtek ti >>"$P/packages.x86_64"
+            echo "no NVIDIA firmware: $(grep -c "^linux-firmware-" "$P/packages.x86_64") firmware packages"
+        fi
         sed -i -e "s/^iso_name=.*/iso_name=\"haseen\"/" \
             -e "s/^iso_label=.*/iso_label=\"HASEEN_\$(date +%Y%m)\"/" \
             -e "s|^iso_publisher=.*|iso_publisher=\"haseen <https://github.com/t1nk333r/haseen>\"|" \

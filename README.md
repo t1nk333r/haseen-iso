@@ -27,6 +27,10 @@ of package files, such as a patched kernel. It ships as `/opt/haseen-local`,
 and the installer starts from that preset. Keep `DIR` outside this
 repository: it names a machine and its disks.
 
+`--no-nvidia` leaves linux-firmware's NVIDIA part off the live system, for a
+machine with no NVIDIA GPU. The installed system already skips it on such a
+machine (plan 263).
+
 The ISO lands in `~/.cache/haseen-iso-lab/out/`. It ships a clean clone of
 the checkout's `HEAD` (commit first), as `/opt/haseen.tar`, because mkarchiso
 copies `airootfs` without file modes.
