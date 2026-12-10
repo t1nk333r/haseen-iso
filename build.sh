@@ -5,7 +5,7 @@
 # the installer needs, and a haseen checkout in /opt/haseen; on tty1 it starts
 # `haseen installer` (plan 260 in the haseen repository).
 #
-# Usage: ./build.sh [--local DIR] [--no-nvidia] [HASEEN_CHECKOUT]
+# Usage: ./build.sh [--local DIR] [--no-nvidia] [--live-params "WORDS"] [HASEEN_CHECKOUT]
 #        (checkout default: ../cachyos-quickshellarchy)
 # Output: out/haseen-*.iso
 #
@@ -19,10 +19,17 @@
 # image takes linux-firmware's other parts instead of the meta package (as
 # `haseen installer` does for a machine without an NVIDIA GPU, plan 263). Only
 # for a machine with no NVIDIA GPU, which nouveau would need it for.
+#
+# --live-params adds kernel parameters to the live system's boot entries, such
+# as `nomodeset` for a GPU whose driver hangs the stock kernel (luna's RX 7900,
+# 2026-12-11): the installer is text only, so the firmware's framebuffer is
+# enough, and the boot menu may never show to edit the line by hand. The
+# installed system's parameters come from the preset (kernel_params), not here.
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LOCAL=''
 NO_NVIDIA=''
+LIVE_PARAMS=''
 while [[ ${1:-} == --* ]]; do
     case "$1" in
     --local)
@@ -32,6 +39,12 @@ while [[ ${1:-} == --* ]]; do
     --no-nvidia)
         NO_NVIDIA=1
         shift
+        ;;
+    --live-params)
+        LIVE_PARAMS="${2:?--live-params needs words}"
+        [[ $LIVE_PARAMS =~ ^[A-Za-z0-9_.,:/=+-]+( [A-Za-z0-9_.,:/=+-]+)*$ ]] ||
+            { echo "build.sh: --live-params takes plain words" >&2; exit 2; }
+        shift 2
         ;;
     *)
         echo "build.sh: unknown option $1" >&2
@@ -50,7 +63,7 @@ git -C "$WORK/haseen-src" remote set-url origin https://github.com/t1nk333r/hase
 local_mount=()
 [[ -z $LOCAL ]] || local_mount=(-v "$LOCAL:/local:ro")
 
-docker run --rm --privileged -e NO_NVIDIA="$NO_NVIDIA" \
+docker run --rm --privileged -e NO_NVIDIA="$NO_NVIDIA" -e LIVE_PARAMS="$LIVE_PARAMS" \
     -v "$HERE:/iso:ro" -v "$WORK:/work" "${local_mount[@]}" \
     haseen-lab bash -Eeuo pipefail -c '
         rm -rf /work/profile /work/build
@@ -75,9 +88,16 @@ docker run --rm --privileged -e NO_NVIDIA="$NO_NVIDIA" \
             "$P/profiledef.sh"
         sed -i "/^file_permissions=(/a\  [\"/root/haseen-start.sh\"]=\"0:0:755\"" "$P/profiledef.sh"
         # A serial console too: the lab watches the live system on ttyS0.
+        # The last console= is /dev/console, where boot errors and an
+        # emergency shell go, so the screen (tty0) comes last: with ttyS0
+        # last, a stuck boot on real hardware showed nothing (luna, 2026-12-11).
         sed -i "s/Arch Linux install medium/haseen live (CachyOS)/" "$P"/efiboot/loader/entries/*.conf "$P"/syslinux/*.cfg "$P"/grub/*.cfg
-        sed -i "s/%KERNEL_PARAMS%/%KERNEL_PARAMS% console=tty0 console=ttyS0,115200/" \
+        sed -i "s/%KERNEL_PARAMS%/%KERNEL_PARAMS% console=ttyS0,115200 console=tty0${LIVE_PARAMS:+ $LIVE_PARAMS}/" \
             "$P"/efiboot/loader/entries/0[12]*.conf
+        if [ -n "$LIVE_PARAMS" ]; then
+            # The same words for BIOS (syslinux) and GRUB boots.
+            sed -i "s/%KERNEL_PARAMS%/%KERNEL_PARAMS% $LIVE_PARAMS/" "$P"/syslinux/*.cfg "$P"/grub/*.cfg
+        fi
         # mkarchiso copies airootfs without file modes (--no-preserve=mode),
         # which would leave every haseen command unexecutable: ship the tree
         # as a tarball and unpack it at boot (haseen-start.sh).

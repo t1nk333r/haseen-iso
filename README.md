@@ -31,6 +31,10 @@ repository: it names a machine and its disks.
 machine with no NVIDIA GPU. The installed system already skips it on such a
 machine (plan 263).
 
+`--live-params "WORDS"` adds kernel parameters to the live system's boot
+entries, for example `nomodeset` when the stock kernel's GPU driver hangs the
+machine; the installer is text only and needs no GPU driver.
+
 The ISO lands in `~/.cache/haseen-iso-lab/out/`. It ships a clean clone of
 the checkout's `HEAD` (commit first), as `/opt/haseen.tar`, because mkarchiso
 copies `airootfs` without file modes.
